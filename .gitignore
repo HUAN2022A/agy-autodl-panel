@@ -1,0 +1,10 @@
+.DS_Store
+Thumbs.db
+*.log
+config.json
+token.json
+*.zip
+dist/
+node_modules/
+.env
+.env.*

@@ -1,0 +1,15 @@
+{
+  "name": "agy-autodl-panel",
+  "displayName": "AutoDL 算力面板",
+  "version": "1.0.0",
+  "description": "在 Antigravity 右侧边栏实时查看 AutoDL 容器实例状态、硬件规格，支持一键 GPU 开机、无卡开机、关机与缺货自动排队抢卡。",
+  "author": "HUAN2022A",
+  "repository": "https://github.com/HUAN2022A/agy-autodl-panel",
+  "homepage": "https://github.com/HUAN2022A/agy-autodl-panel",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 AutoDL 算力面板查看当前实例状态",
+    "把我的 AutoDL 实例切到无卡模式开机",
+    "帮我对缺货的 AutoDL 实例开启自动排队抢卡"
+  ]
+}

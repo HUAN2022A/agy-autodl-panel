@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AutoDL 算力面板</title>
+  <script src="/preload.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ag-bg: var(--background, #09090b);
+      --ag-card: var(--card, rgba(127, 127, 127, 0.06));
+      --ag-secondary: var(--secondary, rgba(127, 127, 127, 0.14));
+      --ag-border: var(--border, rgba(127, 127, 127, 0.22));
+      --ag-fg: var(--foreground, #f4f4f6);
+      --ag-muted: var(--muted-foreground, #8b8b94);
+      --ag-primary: var(--primary, #2563eb);
+      --ag-primary-fg: var(--primary-foreground, #ffffff);
+      --ag-green: #16a34a;
+      --ag-amber: #f59e0b;
+      --ag-red: #ef4444;
+      --ag-blue: #3b82f6;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
+
+    body {
+      padding: 12px;
+      background: var(--ag-bg);
+      color: var(--ag-fg);
+      font: 12.5px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .card {
+      border: 1px solid var(--ag-border);
+      background: var(--ag-card);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .row-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ag-amber);
+      flex-shrink: 0;
+    }
+    .dot.ok { background: var(--ag-green); }
+    .dot.err { background: var(--ag-red); }
+
+    .title {
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      background: var(--ag-secondary);
+      color: var(--ag-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .pill.green { background: rgba(22, 163, 74, 0.16); color: #22c55e; }
+    .pill.amber { background: rgba(245, 158, 11, 0.16); color: #f59e0b; }
+    .pill.blue { background: rgba(59, 130, 246, 0.16); color: #60a5fa; }
+    .pill.red { background: rgba(239, 68, 68, 0.16); color: #f87171; }
+
+    .btn-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--ag-border);
+      background: var(--ag-secondary);
+      color: var(--ag-fg);
+      border-radius: 7px;
+      padding: 4px 9px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity 0.15s, border-color 0.15s;
+      white-space: nowrap;
+    }
+    button:hover:not(:disabled) {
+      border-color: var(--ag-muted);
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    button.primary {
+      background: var(--ag-primary);
+      border-color: transparent;
+      color: var(--ag-primary-fg);
+    }
+    button.danger {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.35);
+      color: #f87171;
+    }
+    button.subtle {
+      background: transparent;
+    }
+
+    .muted {
+      color: var(--ag-muted);
+      font-size: 11.5px;
+    }
+
+    .banner {
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      border: 1px solid var(--ag-border);
+      background: var(--ag-secondary);
+    }
+    .banner.err {
+      border-color: rgba(239, 68, 68, 0.35);
+      background: rgba(239, 68, 68, 0.1);
+      color: #fca5a5;
+    }
+    .banner.ok {
+      border-color: rgba(22, 163, 74, 0.35);
+      background: rgba(22, 163, 74, 0.1);
+      color: #86efac;
+    }
+
+    textarea, input[type="number"] {
+      width: 100%;
+      border: 1px solid var(--ag-border);
+      background: var(--ag-bg);
+      color: var(--ag-fg);
+      border-radius: 7px;
+      padding: 7px 9px;
+      font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      resize: vertical;
+    }
+
+    label.check {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--ag-muted);
+      cursor: pointer;
+    }
+
+    .instance-card {
+      border: 1px solid var(--ag-border);
+      background: var(--ag-bg);
+      border-radius: 9px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .inst-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .specs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--ag-muted);
+    }
+    .spec-tag {
+      background: var(--ag-secondary);
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .queue-box {
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      background: rgba(59, 130, 246, 0.08);
+      border-radius: 9px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .log-list {
+      max-height: 150px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .log-item {
+      color: var(--ag-muted);
+      word-break: break-all;
+    }
+    .log-item.success { color: #4ade80; }
+    .log-item.warn { color: #fbbf24; }
+    .log-item.error { color: #f87171; }
+
+    .empty {
+      text-align: center;
+      padding: 18px 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .interval-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--ag-muted);
+    }
+    .interval-row input {
+      width: 64px;
+      padding: 3px 6px;
+    }
+
+    select {
+      border: 1px solid var(--ag-border);
+      background: var(--ag-bg);
+      color: var(--ag-fg);
+      border-radius: 7px;
+      padding: 4px 7px;
+      font-size: 11.5px;
+      max-width: 145px;
+    }
+
+    .gpu-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .gpu-chip {
+      border: 1px solid var(--ag-border);
+      background: var(--ag-bg);
+      border-radius: 8px;
+      padding: 8px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.15s;
+    }
+    .gpu-chip:hover {
+      border-color: var(--ag-muted);
+    }
+    .gpu-chip.active {
+      border-color: var(--ag-primary);
+      background: rgba(37, 99, 235, 0.1);
+    }
+    .gpu-chip-name {
+      font-size: 12px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .gpu-chip-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--ag-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .machine-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .machine-row {
+      border: 1px solid var(--ag-border);
+      background: var(--ag-bg);
+      border-radius: 8px;
+      padding: 8px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .price-text {
+      font-size: 12px;
+      font-weight: 600;
+      color: #f59e0b;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .metrics-box {
+      border-top: 1px dashed var(--ag-border);
+      padding-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .bar-row {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .bar-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--ag-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .bar-track {
+      height: 5px;
+      border-radius: 999px;
+      background: var(--ag-secondary);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--ag-green);
+      transition: width 0.25s ease;
+    }
+    .bar-fill.warn { background: var(--ag-amber); }
+    .bar-fill.crit { background: var(--ag-red); }
+  </style>
+</head>
+<body>
+  <div class="stack">
+    <!-- 顶部栏 -->
+    <div class="card">
+      <div class="row">
+        <div class="row-left">
+          <span id="statusDot" class="dot"></span>
+          <span class="title">AutoDL 算力面板</span>
+          <span id="countPill" class="pill">0 台</span>
+        </div>
+        <div class="btn-group">
+          <button id="refreshBtn" title="刷新实例列表">刷新</button>
+          <button id="configToggleBtn">配置</button>
+          <button id="consoleBtn" class="subtle">控制台</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <span id="authMeta" class="muted">正在连接 AutoDL…</span>
+        <span id="updatedMeta" class="muted"></span>
+      </div>
+
+      <div id="globalAlert" class="banner err" hidden></div>
+
+      <!-- Token 配置区 -->
+      <div id="configPanel" class="stack" hidden>
+        <div class="muted">
+          粘贴 AutoDL 网页控制台 DevTools → Network 中请求头的 <code>Authorization</code> 原文（自动去除 <code>Bearer</code> 前缀）：
+        </div>
+        <textarea id="tokenInput" rows="3" placeholder="粘贴 AutoDL 控制台 Authorization Token 原文..."></textarea>
+        <div class="row">
+          <label class="check">
+            <input id="syncMcpCheck" type="checkbox" checked />
+            同时同步到全局 MCP 配置
+          </label>
+          <div class="btn-group">
+            <button id="clearTokenBtn" class="danger">清除本地</button>
+            <button id="saveTokenBtn" class="primary">保存 Token</button>
+          </div>
+        </div>
+        <div class="row">
+          <label class="check">
+            <input id="useDohCheck" type="checkbox" checked />
+            启用 DoH 直连绕过代理 Fake-IP（国内推荐）
+          </label>
+        </div>
+        <div class="row">
+          <label class="check">
+            <input id="soundAlertCheck" type="checkbox" checked />
+            抢卡成功声音提醒
+          </label>
+          <button id="testSoundBtn" class="subtle" type="button">试听</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 排队抢卡状态区 -->
+    <div id="queueCard" class="queue-box" hidden>
+      <div class="row">
+        <div class="row-left">
+          <span class="pill blue">排队抢卡中</span>
+          <strong id="queueTarget" style="font-size:12px;"></strong>
+        </div>
+        <button id="stopQueueBtn" class="danger">停止排队</button>
+      </div>
+      <div class="row">
+        <span id="queueStatusText" class="muted"></span>
+        <span id="queueCountdown" class="pill amber"></span>
+      </div>
+    </div>
+
+    <!-- 实例列表卡片 -->
+    <div class="card">
+      <div class="row">
+        <span style="font-weight:600; font-size:12.5px;">容器实例</span>
+        <div class="interval-row">
+          <span>抢卡间隔</span>
+          <input id="intervalInput" type="number" min="15" max="300" value="30" />
+          <span>秒</span>
+        </div>
+      </div>
+
+      <div id="instanceList" class="stack"></div>
+
+      <div id="emptyBox" class="empty" hidden>
+        <div class="muted" id="emptyText">当前账号下暂无容器实例</div>
+        <div class="btn-group">
+          <button id="openMarketBtn" class="primary">去 AutoDL 租卡市场</button>
+          <button id="openConsoleBtn2">打开容器控制台</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 当前可租显卡（市场空余） -->
+    <div class="card">
+      <div class="row">
+        <div class="row-left">
+          <span style="font-weight:600; font-size:12.5px;">当前可租显卡</span>
+          <span id="marketCountPill" class="pill green">加载中…</span>
+        </div>
+        <div class="btn-group">
+          <select id="gpuFilterSelect" title="按显卡型号筛选">
+            <option value="">全部热门</option>
+            <option value="RTX 4090">RTX 4090</option>
+            <option value="RTX 4090D">RTX 4090D</option>
+            <option value="RTX 5090">RTX 5090</option>
+            <option value="RTX 3090">RTX 3090</option>
+            <option value="L40">L40</option>
+            <option value="A100-SXM4-80GB">A100 80G</option>
+            <option value="A100-PCIE-40GB">A100 40G</option>
+            <option value="V100-32GB">V100 32G</option>
+            <option value="RTX 3080">RTX 3080</option>
+          </select>
+          <button id="refreshMarketBtn">刷新</button>
+        </div>
+      </div>
+
+      <div id="marketAlert" class="banner err" hidden></div>
+      <div id="gpuSummaryGrid" class="gpu-grid"></div>
+      <div id="machineList" class="machine-list"></div>
+      <div id="marketEmpty" class="muted" style="text-align:center; padding:10px 0;" hidden>
+        当前筛选条件下暂无空闲显卡，可点击「刷新」或切换其他型号
+      </div>
+    </div>
+
+    <!-- 操作与抢卡日志 -->
+    <div id="logsCard" class="card" hidden>
+      <div class="row">
+        <span style="font-weight:600; font-size:12px;">最近操作日志</span>
+        <span id="attemptsPill" class="pill" hidden></span>
+      </div>
+      <div id="logList" class="log-list"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const statusDot = document.getElementById('statusDot');
+      const countPill = document.getElementById('countPill');
+      const authMeta = document.getElementById('authMeta');
+      const updatedMeta = document.getElementById('updatedMeta');
+      const globalAlert = document.getElementById('globalAlert');
+      const configPanel = document.getElementById('configPanel');
+      const tokenInput = document.getElementById('tokenInput');
+      const syncMcpCheck = document.getElementById('syncMcpCheck');
+      const useDohCheck = document.getElementById('useDohCheck');
+      const soundAlertCheck = document.getElementById('soundAlertCheck');
+      const testSoundBtn = document.getElementById('testSoundBtn');
+      const instanceList = document.getElementById('instanceList');
+      const emptyBox = document.getElementById('emptyBox');
+      const emptyText = document.getElementById('emptyText');
+      const queueCard = document.getElementById('queueCard');
+      const queueTarget = document.getElementById('queueTarget');
+      const queueStatusText = document.getElementById('queueStatusText');
+      const queueCountdown = document.getElementById('queueCountdown');
+      const logsCard = document.getElementById('logsCard');
+      const logList = document.getElementById('logList');
+      const attemptsPill = document.getElementById('attemptsPill');
+      const intervalInput = document.getElementById('intervalInput');
+      const refreshBtn = document.getElementById('refreshBtn');
+      const gpuFilterSelect = document.getElementById('gpuFilterSelect');
+      const refreshMarketBtn = document.getElementById('refreshMarketBtn');
+      const marketCountPill = document.getElementById('marketCountPill');
+      const marketAlert = document.getElementById('marketAlert');
+      const gpuSummaryGrid = document.getElementById('gpuSummaryGrid');
+      const machineList = document.getElementById('machineList');
+      const marketEmpty = document.getElementById('marketEmpty');
+
+      const SOUND_STORAGE_KEY = 'ag_autodl_sound_alert';
+      let latestState = null;
+      let lastAcquiredSeq = null;
+      let audioCtx = null;
+      let busyUuids = new Set();
+      let confirmOffUuids = new Map();
+      let selectedGpu = '';
+      const metricsByUuid = new Map();
+      const probingUuids = new Set();
+
+      try {
+        const savedSound = localStorage.getItem(SOUND_STORAGE_KEY);
+        soundAlertCheck.checked = savedSound !== '0';
+      } catch {
+        soundAlertCheck.checked = true;
+      }
+
+      function playAcquiredChime() {
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          if (!audioCtx) audioCtx = new AudioCtx();
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(() => {});
+          }
+          const now = audioCtx.currentTime;
+          const notes = [
+            { freq: 880, start: 0, duration: 0.22 },
+            { freq: 1318.51, start: 0.14, duration: 0.36 },
+          ];
+          for (const n of notes) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(n.freq, now + n.start);
+            gain.gain.setValueAtTime(0.0001, now + n.start);
+            gain.gain.exponentialRampToValueAtTime(0.18, now + n.start + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + n.start);
+            osc.stop(now + n.start + n.duration + 0.02);
+          }
+        } catch {}
+      }
+
+      async function callApi(path, body = {}) {
+        const fetcher =
+          window.sidecar && typeof window.sidecar.fetch === 'function'
+            ? (p, opts) => window.sidecar.fetch(p, opts)
+            : (p, opts) => fetch(p, opts);
+
+        const res = await fetcher(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = res && typeof res.json === 'function' ? await res.json().catch(() => ({})) : res || {};
+        if (res && typeof res.ok === 'boolean' && !res.ok) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        return data;
+      }
+
+      function statusBadge(inst) {
+        const s = (inst.status || '').toLowerCase();
+        const mode = (inst.start_mode || '').toLowerCase();
+        if (s === 'running') {
+          if (mode === 'non_gpu') return { text: '无卡运行中', cls: 'blue' };
+          return { text: 'GPU 运行中', cls: 'green' };
+        }
+        if (s === 'shutdown') return { text: '已关机', cls: '' };
+        if (s === 'starting' || s === 'creating') return { text: '开机中…', cls: 'amber' };
+        if (s === 'shutting_down' || s === 'stopping') return { text: '关机中…', cls: 'amber' };
+        return { text: inst.status || '未知', cls: '' };
+      }
+
+      function chargeLabel(ct) {
+        if (ct === 'payg') return '按量计费';
+        if (ct === 'monthly') return '包月';
+        if (ct === 'weekly') return '包周';
+        if (ct === 'daily') return '包天';
+        return ct || '';
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function showAlert(msg, isOk = false) {
+        if (!msg) {
+          globalAlert.hidden = true;
+          return;
+        }
+        globalAlert.hidden = false;
+        globalAlert.className = isOk ? 'banner ok' : 'banner err';
+        globalAlert.textContent = msg;
+      }
+
+      function renderQueue(q) {
+        if (!q || !q.running) {
+          queueCard.hidden = true;
+        } else {
+          queueCard.hidden = false;
+          queueTarget.textContent = q.target_label || q.target_uuid;
+          queueStatusText.textContent = `#${q.attempts} · ${q.status_text || ''}`;
+          updateCountdown(q);
+        }
+
+        const logs = Array.isArray(q?.logs) ? q.logs : [];
+        if (logs.length === 0) {
+          logsCard.hidden = true;
+        } else {
+          logsCard.hidden = false;
+          if (q.attempts > 0) {
+            attemptsPill.hidden = false;
+            attemptsPill.textContent = `尝试 #${q.attempts}`;
+          } else {
+            attemptsPill.hidden = true;
+          }
+          logList.innerHTML = logs
+            .slice(0, 20)
+            .map(
+              (l) =>
+                `<div class="log-item ${escapeHtml(l.level)}">[${escapeHtml(l.time)}] ${escapeHtml(l.message)}</div>`
+            )
+            .join('');
+        }
+      }
+
+      function updateCountdown(q) {
+        if (!q || !q.running || !q.next_retry_at) {
+          queueCountdown.hidden = true;
+          return;
+        }
+        const remain = Math.max(0, Math.ceil((q.next_retry_at - Date.now()) / 1000));
+        queueCountdown.hidden = false;
+        queueCountdown.textContent = `${remain}s 后重试`;
+      }
+
+      function barClass(pct) {
+        if (pct >= 90) return 'crit';
+        if (pct >= 70) return 'warn';
+        return '';
+      }
+
+      function renderMetricsHtml(inst) {
+        if ((inst.status || '').toLowerCase() !== 'running' || !inst.ssh_command) {
+          return '';
+        }
+        const m = metricsByUuid.get(inst.uuid);
+        const isProbing = probingUuids.has(inst.uuid);
+
+        if (!m) {
+          return `
+            <div class="metrics-box">
+              <div class="row">
+                <span class="pill">${isProbing ? '正在检测 SSH 与显卡负载…' : '等待检测 SSH 监控'}</span>
+                <button class="subtle" data-act="probe_metrics" data-uuid="${escapeHtml(inst.uuid)}" data-ssh="${escapeHtml(inst.ssh_command)}" ${isProbing ? 'disabled' : ''}>检测</button>
+              </div>
+            </div>
+          `;
+        }
+
+        if (!m.ssh_ok) {
+          const copyBtn = m.copy_id_cmd
+            ? `<button class="subtle" data-act="copy_text" data-text="${escapeHtml(m.copy_id_cmd)}" data-label="复制免密命令">复制免密命令</button>`
+            : '';
+          return `
+            <div class="metrics-box">
+              <div class="row">
+                <span class="pill amber">${escapeHtml(m.ssh_error || 'SSH 未连通')}</span>
+                <div class="btn-group">
+                  ${copyBtn}
+                  <button class="subtle" data-act="probe_metrics" data-uuid="${escapeHtml(inst.uuid)}" data-ssh="${escapeHtml(inst.ssh_command)}" ${isProbing ? 'disabled' : ''}>重试</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        const bars = [];
+        for (let i = 0; i < (m.gpus || []).length; i += 1) {
+          const g = m.gpus[i];
+          const prefix = m.gpus.length > 1 ? `GPU${i} ` : '';
+          if (g.mem_used_mb != null && g.mem_total_mb > 0) {
+            const pct = Math.min(100, Math.round((g.mem_used_mb / g.mem_total_mb) * 100));
+            const usedG = (g.mem_used_mb / 1024).toFixed(1);
+            const totalG = (g.mem_total_mb / 1024).toFixed(1);
+            bars.push(`
+              <div class="bar-row">
+                <div class="bar-head">
+                  <span>${prefix}显存 VRAM</span>
+                  <span>${usedG} / ${totalG} GB (${pct}%)</span>
+                </div>
+                <div class="bar-track"><div class="bar-fill ${barClass(pct)}" style="width:${pct}%"></div></div>
+              </div>
+            `);
+          }
+          if (g.util_pct != null) {
+            const pct = Math.min(100, Math.max(0, Math.round(g.util_pct)));
+            const tempTxt = g.temp_c != null ? ` · ${g.temp_c}°C` : '';
+            bars.push(`
+              <div class="bar-row">
+                <div class="bar-head">
+                  <span>${prefix}GPU 利用率</span>
+                  <span>${pct}%${tempTxt}</span>
+                </div>
+                <div class="bar-track"><div class="bar-fill ${barClass(pct)}" style="width:${pct}%"></div></div>
+              </div>
+            `);
+          }
+        }
+
+        if (m.ram && m.ram.total_mb > 0) {
+          const pct = Math.min(100, Math.round((m.ram.used_mb / m.ram.total_mb) * 100));
+          const usedG = (m.ram.used_mb / 1024).toFixed(1);
+          const totalG = (m.ram.total_mb / 1024).toFixed(1);
+          bars.push(`
+            <div class="bar-row">
+              <div class="bar-head">
+                <span>内存 RAM</span>
+                <span>${usedG} / ${totalG} GB (${pct}%)</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill ${barClass(pct)}" style="width:${pct}%"></div></div>
+            </div>
+          `);
+        }
+
+        const diskTags = (m.disks || []).map((d) => {
+          const label = d.mount === '/root/autodl-tmp' ? '数据盘' : d.mount === '/' ? '系统盘' : d.mount;
+          return `<span class="spec-tag">${label} ${d.used_gb}/${d.total_gb}G</span>`;
+        });
+        if (m.uptime) {
+          diskTags.push(`<span class="spec-tag">运行 ${escapeHtml(m.uptime)}</span>`);
+        }
+
+        return `
+          <div class="metrics-box">
+            <div class="row">
+              <span class="pill green">SSH 已连通</span>
+              <button class="subtle" data-act="probe_metrics" data-uuid="${escapeHtml(inst.uuid)}" data-ssh="${escapeHtml(inst.ssh_command)}" ${isProbing ? 'disabled' : ''}>${isProbing ? '刷新中…' : '刷新负载'}</button>
+            </div>
+            ${bars.join('')}
+            ${diskTags.length ? `<div class="specs">${diskTags.join('')}</div>` : ''}
+          </div>
+        `;
+      }
+
+      async function probeRunningMetrics(instances, { force = false } = {}) {
+        const running = (instances || []).filter(
+          (i) => (i.status || '').toLowerCase() === 'running' && i.ssh_command
+        );
+        for (const inst of running) {
+          if (probingUuids.has(inst.uuid)) continue;
+          probingUuids.add(inst.uuid);
+          renderInstances(latestState?.instances || [], latestState?.queue);
+          try {
+            const res = await callApi('/api/instance/metrics', {
+              uuid: inst.uuid,
+              ssh_command: inst.ssh_command,
+              force,
+            });
+            if (res.ok && res.metrics) {
+              metricsByUuid.set(inst.uuid, res.metrics);
+            }
+          } catch {} finally {
+            probingUuids.delete(inst.uuid);
+            renderInstances(latestState?.instances || [], latestState?.queue);
+          }
+        }
+      }
+
+      function renderInstances(instances, q) {
+        countPill.textContent = `${instances.length} 台`;
+        if (!instances.length) {
+          instanceList.innerHTML = '';
+          emptyBox.hidden = false;
+          emptyText.textContent = latestState?.authenticated
+            ? '当前账号下暂无普通容器实例，去租卡市场创建一台后会自动显示在这里'
+            : '请先点击右上角「配置」填入 AutoDL 控制台 Token';
+          return;
+        }
+
+        emptyBox.hidden = true;
+        instanceList.innerHTML = instances
+          .map((inst) => {
+            const badge = statusBadge(inst);
+            const isRunning = (inst.status || '').toLowerCase() === 'running';
+            const isShutdown = (inst.status || '').toLowerCase() === 'shutdown';
+            const isBusy = busyUuids.has(inst.uuid);
+            const isQueued = Boolean(q?.running && q.target_uuid === inst.uuid);
+
+            const specs = [];
+            if (inst.gpu_name) {
+              const gpuTxt =
+                inst.gpu_memory_gb != null
+                  ? `${inst.gpu_name} (${inst.gpu_memory_gb}GB)`
+                  : inst.gpu_name;
+              specs.push(gpuTxt);
+            }
+            if (inst.cpu_cores != null) specs.push(`${inst.cpu_cores} vCPU`);
+            if (inst.region) specs.push(inst.region);
+            const ct = chargeLabel(inst.charge_type);
+            if (ct) specs.push(ct);
+
+            let actions = '';
+            if (isShutdown) {
+              actions += `<button class="primary" data-act="power_on" data-uuid="${escapeHtml(inst.uuid)}" ${isBusy ? 'disabled' : ''}>GPU 开机</button>`;
+              if (inst.charge_type === 'payg' || !inst.charge_type) {
+                actions += `<button data-act="power_on_no_gpu" data-uuid="${escapeHtml(inst.uuid)}" ${isBusy ? 'disabled' : ''}>无卡开机</button>`;
+              }
+              actions += `<button data-act="${isQueued ? 'queue_stop' : 'queue_start'}" data-uuid="${escapeHtml(inst.uuid)}" data-label="${escapeHtml(inst.name)}" ${isBusy ? 'disabled' : ''}>${isQueued ? '停止抢卡' : '缺货抢卡'}</button>`;
+            } else if (isRunning) {
+              const isConfirming = confirmOffUuids.has(inst.uuid);
+              actions += `<button class="danger" data-act="power_off" data-uuid="${escapeHtml(inst.uuid)}" ${isBusy ? 'disabled' : ''}>${isConfirming ? '确认关机？(再点一次)' : '关机'}</button>`;
+            }
+            if (inst.ssh_command) {
+              actions += `<button class="subtle" data-act="copy_ssh" data-ssh="${escapeHtml(inst.ssh_command)}">复制 SSH</button>`;
+            }
+
+            return `
+              <div class="instance-card">
+                <div class="row">
+                  <span class="inst-name" title="${escapeHtml(inst.uuid)}">${escapeHtml(inst.name)}</span>
+                  <span class="pill ${badge.cls}">${badge.text}</span>
+                </div>
+                <div class="specs">
+                  ${specs.map((s) => `<span class="spec-tag">${escapeHtml(s)}</span>`).join('')}
+                  <span class="spec-tag" title="UUID">${escapeHtml(inst.uuid.slice(0, 10))}</span>
+                </div>
+                ${renderMetricsHtml(inst)}
+                <div class="btn-group">${actions}</div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      async function refreshState({ manual = false } = {}) {
+        if (manual) refreshBtn.disabled = true;
+        try {
+          const st = await callApi('/api/state');
+          latestState = st;
+
+          if (typeof st.use_doh === 'boolean') {
+            useDohCheck.checked = st.use_doh;
+          }
+
+          const curSeq = Number(st.queue?.acquired_seq || 0);
+          if (lastAcquiredSeq === null) {
+            lastAcquiredSeq = curSeq;
+          } else if (curSeq > lastAcquiredSeq) {
+            lastAcquiredSeq = curSeq;
+            if (soundAlertCheck.checked) {
+              playAcquiredChime();
+            }
+          }
+
+          if (!st.authenticated) {
+            statusDot.className = 'dot';
+            authMeta.textContent = '未配置 Token';
+            configPanel.hidden = false;
+            showAlert('');
+          } else if (st.error) {
+            statusDot.className = 'dot err';
+            authMeta.textContent = `${st.token_source} (${st.token_masked})`;
+            showAlert(st.error);
+            if (st.auth_expired) configPanel.hidden = false;
+          } else {
+            statusDot.className = 'dot ok';
+            authMeta.textContent = `已连接 · ${st.token_source} (${st.token_masked})`;
+            showAlert('');
+          }
+
+          updatedMeta.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+          renderQueue(st.queue);
+          renderInstances(st.instances || [], st.queue);
+          probeRunningMetrics(st.instances || [], { force: manual });
+        } catch (err) {
+          statusDot.className = 'dot err';
+          showAlert(err.message || '无法连接 Sidecar 服务');
+        } finally {
+          if (manual) refreshBtn.disabled = false;
+        }
+      }
+
+      // 事件绑定
+      refreshBtn.addEventListener('click', () => refreshState({ manual: true }));
+      document.getElementById('configToggleBtn').addEventListener('click', () => {
+        configPanel.hidden = !configPanel.hidden;
+      });
+      document.getElementById('consoleBtn').addEventListener('click', () =>
+        callApi('/api/open-console', { page: 'console' })
+      );
+      document.getElementById('openConsoleBtn2').addEventListener('click', () =>
+        callApi('/api/open-console', { page: 'console' })
+      );
+      document.getElementById('openMarketBtn').addEventListener('click', () =>
+        callApi('/api/open-console', { page: 'market' })
+      );
+
+      document.getElementById('saveTokenBtn').addEventListener('click', async () => {
+        const tok = tokenInput.value.trim();
+        if (!tok && !latestState?.authenticated) {
+          showAlert('请先粘贴 AutoDL Token');
+          return;
+        }
+        try {
+          const payload = {
+            sync_mcp: syncMcpCheck.checked,
+            use_doh: useDohCheck.checked,
+          };
+          if (tok) payload.token = tok;
+          const res = await callApi('/api/config/save', payload);
+          if (!res.ok) {
+            showAlert(res.error || '保存失败');
+            return;
+          }
+          tokenInput.value = '';
+          configPanel.hidden = true;
+          showAlert(tok ? 'Token 已保存，正在刷新…' : '配置已保存，正在刷新…', true);
+          await refreshState({ manual: true });
+        } catch (err) {
+          showAlert(err.message || '保存失败');
+        }
+      });
+
+      useDohCheck.addEventListener('change', async () => {
+        try {
+          const res = await callApi('/api/config/save', { use_doh: useDohCheck.checked });
+          if (!res.ok) {
+            showAlert(res.error || '保存 DoH 配置失败');
+            return;
+          }
+          showAlert(`已${useDohCheck.checked ? '启用' : '关闭'} DoH 直连解析`, true);
+        } catch (err) {
+          showAlert(err.message || '保存 DoH 配置失败');
+        }
+      });
+
+      soundAlertCheck.addEventListener('change', () => {
+        try {
+          localStorage.setItem(SOUND_STORAGE_KEY, soundAlertCheck.checked ? '1' : '0');
+        } catch {}
+      });
+
+      testSoundBtn.addEventListener('click', () => {
+        playAcquiredChime();
+      });
+
+      document.getElementById('clearTokenBtn').addEventListener('click', async () => {
+        await callApi('/api/config/clear');
+        await refreshState({ manual: true });
+      });
+
+      document.getElementById('stopQueueBtn').addEventListener('click', async () => {
+        await callApi('/api/queue/stop');
+        await refreshState();
+      });
+
+      instanceList.addEventListener('click', async (ev) => {
+        const btn = ev.target.closest('button[data-act]');
+        if (!btn) return;
+        const act = btn.dataset.act;
+        const uuid = btn.dataset.uuid;
+
+        if (act === 'copy_ssh') {
+          const ssh = btn.dataset.ssh || '';
+          try {
+            await navigator.clipboard.writeText(ssh);
+            btn.textContent = '已复制';
+            setTimeout(() => (btn.textContent = '复制 SSH'), 1500);
+          } catch {
+            showAlert(`SSH 命令：${ssh}`, true);
+          }
+          return;
+        }
+
+        if (act === 'copy_text') {
+          const txt = btn.dataset.text || '';
+          const orig = btn.dataset.label || '复制';
+          try {
+            await navigator.clipboard.writeText(txt);
+            btn.textContent = '已复制';
+            setTimeout(() => (btn.textContent = orig), 1500);
+          } catch {
+            showAlert(txt, true);
+          }
+          return;
+        }
+
+        if (act === 'probe_metrics') {
+          const ssh = btn.dataset.ssh || '';
+          if (ssh) {
+            probeRunningMetrics([{ uuid, status: 'running', ssh_command: ssh }], { force: true });
+          }
+          return;
+        }
+
+        if (act === 'power_off') {
+          if (!confirmOffUuids.has(uuid)) {
+            const timer = setTimeout(() => {
+              confirmOffUuids.delete(uuid);
+              renderInstances(latestState?.instances || [], latestState?.queue);
+            }, 5000);
+            confirmOffUuids.set(uuid, timer);
+            renderInstances(latestState?.instances || [], latestState?.queue);
+            return;
+          }
+          clearTimeout(confirmOffUuids.get(uuid));
+          confirmOffUuids.delete(uuid);
+        }
+
+        busyUuids.add(uuid);
+        renderInstances(latestState?.instances || [], latestState?.queue);
+        try {
+          if (act === 'power_on') {
+            const res = await callApi('/api/instance/power_on', { uuid, no_gpu: false });
+            if (!res.ok) showAlert(res.error || '开机失败');
+            else showAlert('已发送 GPU 开机请求，正在刷新状态…', true);
+          } else if (act === 'power_on_no_gpu') {
+            const res = await callApi('/api/instance/power_on', { uuid, no_gpu: true });
+            if (!res.ok) showAlert(res.error || '无卡开机失败');
+            else showAlert('已发送无卡开机请求，正在刷新状态…', true);
+          } else if (act === 'power_off') {
+            const res = await callApi('/api/instance/power_off', { uuid });
+            if (!res.ok) showAlert(res.error || '关机失败');
+            else showAlert('已发送关机请求，实例正在关机…', true);
+          } else if (act === 'queue_start') {
+            const interval = Math.max(15, Math.min(300, Number(intervalInput.value || 30)));
+            const res = await callApi('/api/queue/start', {
+              uuid,
+              label: btn.dataset.label || uuid.slice(0, 10),
+              interval,
+            });
+            if (!res.ok) showAlert(res.error || '启动排队失败');
+          } else if (act === 'queue_stop') {
+            await callApi('/api/queue/stop');
+          }
+        } catch (err) {
+          showAlert(err.message || '操作失败');
+        } finally {
+          busyUuids.delete(uuid);
+          setTimeout(() => refreshState(), 1500);
+          await refreshState();
+        }
+      });
+
+      async function refreshMarket({ force = false } = {}) {
+        refreshMarketBtn.disabled = true;
+        marketAlert.hidden = true;
+        try {
+          const res = await callApi('/api/market', { gpu_name: selectedGpu, force });
+          if (!res.ok) {
+            marketAlert.hidden = false;
+            marketAlert.textContent = res.error || '拉取市场库存失败';
+            marketCountPill.textContent = '拉取失败';
+            marketCountPill.className = 'pill red';
+            return;
+          }
+
+          const totalIdle = Number(res.total_idle_gpus || 0);
+          marketCountPill.textContent = `空 ${totalIdle} 卡`;
+          marketCountPill.className = totalIdle > 0 ? 'pill green' : 'pill';
+
+          const summary = Array.isArray(res.summary) ? res.summary : [];
+          gpuSummaryGrid.innerHTML = summary
+            .slice(0, 10)
+            .map((s) => {
+              const active = selectedGpu === s.gpu_name ? 'active' : '';
+              const memTxt = s.gpu_memory_gb ? `${s.gpu_memory_gb}G` : '';
+              const priceTxt = s.min_price != null ? `¥${s.min_price.toFixed(2)}/h起` : '';
+              return `
+                <div class="gpu-chip ${active}" data-gpu="${escapeHtml(s.gpu_name)}">
+                  <div class="gpu-chip-name" title="${escapeHtml(s.gpu_name)}">${escapeHtml(s.gpu_name)} ${escapeHtml(memTxt)}</div>
+                  <div class="gpu-chip-meta">
+                    <span class="pill green" style="padding:1px 6px;">空 ${s.idle_gpus} 卡</span>
+                    <span>${escapeHtml(priceTxt)}</span>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+
+          const machines = Array.isArray(res.machines) ? res.machines : [];
+          if (!machines.length) {
+            machineList.innerHTML = '';
+            marketEmpty.hidden = false;
+          } else {
+            marketEmpty.hidden = true;
+            machineList.innerHTML = machines
+              .slice(0, 15)
+              .map((m) => {
+                const priceTxt = m.payg_yuan_per_hour != null ? `¥${m.payg_yuan_per_hour.toFixed(2)}/h` : '—';
+                const tags = [];
+                if (m.gpu_memory_gb) tags.push(`${m.gpu_memory_gb}GB 显存`);
+                if (m.cpu_per_gpu) tags.push(`${m.cpu_per_gpu} vCPU/卡`);
+                if (m.mem_per_gpu_gb) tags.push(`${m.mem_per_gpu_gb}GB 内存/卡`);
+                if (m.cuda) tags.push(`CUDA ${m.cuda}`);
+                return `
+                  <div class="machine-row">
+                    <div class="row">
+                      <span class="inst-name">${escapeHtml(m.gpu_name)} · ${escapeHtml(m.region_name)} ${escapeHtml(m.machine_alias)}</span>
+                      <span class="pill green">空 ${m.gpu_idle_num} 卡</span>
+                    </div>
+                    <div class="row">
+                      <div class="specs">${tags.map((t) => `<span class="spec-tag">${escapeHtml(t)}</span>`).join('')}</div>
+                      <div class="btn-group">
+                        <span class="price-text">${escapeHtml(priceTxt)}</span>
+                        <button class="subtle" data-open-market="1">去租用</button>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('');
+          }
+        } catch (err) {
+          marketAlert.hidden = false;
+          marketAlert.textContent = err.message || '无法拉取市场库存';
+        } finally {
+          refreshMarketBtn.disabled = false;
+        }
+      }
+
+      refreshMarketBtn.addEventListener('click', () => refreshMarket({ force: true }));
+      gpuFilterSelect.addEventListener('change', () => {
+        selectedGpu = gpuFilterSelect.value;
+        refreshMarket();
+      });
+      gpuSummaryGrid.addEventListener('click', (ev) => {
+        const chip = ev.target.closest('.gpu-chip[data-gpu]');
+        if (!chip) return;
+        const g = chip.dataset.gpu;
+        selectedGpu = selectedGpu === g ? '' : g;
+        if ([...gpuFilterSelect.options].some((o) => o.value === selectedGpu)) {
+          gpuFilterSelect.value = selectedGpu;
+        } else {
+          gpuFilterSelect.value = '';
+        }
+        refreshMarket();
+      });
+      machineList.addEventListener('click', (ev) => {
+        if (ev.target.closest('button[data-open-market]')) {
+          callApi('/api/open-console', { page: 'market' });
+        }
+      });
+
+      // 启动初始拉取与低频防风控轮询（市场仅手动刷新，隐藏时暂停一切自动轮询）
+      refreshState();
+      refreshMarket();
+      let tick = 0;
+      setInterval(() => {
+        if (document.hidden) return;
+        tick += 1;
+        const isQueuing = Boolean(latestState?.queue?.running);
+        // 排队抢卡时每 15s 同步一次进度；平时每 60s 刷新一次实例状态
+        if (isQueuing || tick % 4 === 0) {
+          refreshState();
+        }
+      }, 15000);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) refreshState();
+      });
+      setInterval(() => {
+        if (!document.hidden && latestState?.queue?.running) {
+          updateCountdown(latestState.queue);
+        }
+      }, 1000);
+    })();
+  </script>
+</body>
+</html>
