@@ -2,7 +2,11 @@
 
 > 一套共享核心与通用前端，无缝运行在 **Antigravity Sidecar**、**独立本地 Web 面板** 以及 **VS Code / Cursor / Windsurf 侧边栏** —— **零外部依赖、纯本地运行、0 模型 Token 消耗**。
 
-![AutoDL 算力面板预览](assets/preview.png)
+### 🖼️ 界面预览
+
+| 侧边栏模式（Antigravity / VS Code / Cursor） | 独立本地 Web 看板模式（`npm run web`） |
+| :---: | :---: |
+| <img src="assets/preview.png" alt="AutoDL 算力面板侧边栏预览" width="260" /> | <img src="assets/preview-web.png" alt="AutoDL 算力面板独立 Web 看板预览" width="620" /> |
 
 ---
 
