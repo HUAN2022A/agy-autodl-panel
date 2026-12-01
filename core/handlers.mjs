@@ -1,7 +1,7 @@
 import { AutoDLError, createAutoDLClient } from './autodl-api.mjs';
 import { createConfigStore, maskToken, openExternalUrl } from './config.mjs';
 import { createQueueManager } from './queue.mjs';
-import { createSshMetrics } from './ssh-metrics.mjs';
+import { createSshMetrics, openSshInTerminal } from './ssh-metrics.mjs';
 
 export function createApiHandlers({ dataDir } = {}) {
   const configStore = createConfigStore({ dataDir });
@@ -142,6 +142,10 @@ export function createApiHandlers({ dataDir } = {}) {
       if (!sshCommand) return { ok: false, error: '缺少 SSH 地址' };
       const metrics = await sshMetrics.probeInstanceMetrics(uuid, sshCommand, { force: Boolean(data?.force) });
       return { ok: true, uuid, metrics };
+    },
+
+    '/api/instance/open_ssh': async (data = {}) => {
+      return openSshInTerminal(data?.ssh_command);
     },
   };
 }

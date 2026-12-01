@@ -2,8 +2,7 @@
 
 > 一套共享核心与通用前端，无缝运行在 **Antigravity Sidecar**、**独立本地 Web 面板** 以及 **VS Code / Cursor / Windsurf 侧边栏** —— **零外部依赖、纯本地运行、0 模型 Token 消耗**。
 
-<!-- 截图完成后，将图片放置于 assets/preview.png 并取消下方注释即可展示预览图 -->
-<!-- ![AutoDL 算力面板预览](assets/preview.png) -->
+![AutoDL 算力面板预览](assets/preview.png)
 
 ---
 
@@ -62,7 +61,8 @@ flowchart TB
 ## 🚀 核心功能
 
 - **实例状态与硬件规格监控**：集中展示所有 AutoDL 容器实例的运行状态、GPU 型号与卡数、CPU、内存、系统盘/数据盘、地域及计费信息。
-- **SSH 实时资源监控**：通过本地 SSH 采集运行中实例的 **显存占用、GPU 利用率、GPU 温度、RAM 使用率与磁盘占用**，以直观进度条实时呈现。
+- **SSH 实时资源监控与免密引导**：通过本地 SSH 采集运行中实例的 **显存占用、GPU 利用率、GPU 温度、RAM 使用率与磁盘占用**，以直观进度条实时呈现；当检测到本机尚未生成 SSH 密钥时，自动提示并提供一键复制 `ssh-keygen -t ed25519` 生成密钥引导。
+- **一键系统终端直连 SSH**：运行中实例支持一键唤起本机系统终端（macOS Terminal.app / Windows PowerShell / Linux 主流终端）直接建立 SSH 连接，内置严格参数校验防注入。
 - **一键电源管理**：
   - 一键 **GPU 开机**
   - 一键 **无卡模式开机**（适合传数据、配环境、低成本调试）

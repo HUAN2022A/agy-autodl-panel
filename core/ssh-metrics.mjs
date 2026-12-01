@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,25 +28,155 @@ export function resolveDefaultSshKey() {
   return null;
 }
 
+export function resolveDefaultSshPubKey() {
+  const sshDir = path.join(os.homedir(), '.ssh');
+  for (const name of ['id_ed25519.pub', 'id_rsa.pub']) {
+    const pubPath = path.join(sshDir, name);
+    if (fs.existsSync(pubPath)) return pubPath;
+  }
+  return null;
+}
+
 export function parseSshCommand(sshCmd) {
-  const raw = String(sshCmd || '').trim();
-  const portMatch = raw.match(/-p\s+(\d{1,5})/);
-  const targetMatch = raw.match(/([a-zA-Z0-9._-]+)@([a-zA-Z0-9._-]+)/);
-  if (!targetMatch) return null;
-  const port = portMatch ? portMatch[1] : '22';
-  const user = targetMatch[1];
-  const host = targetMatch[2];
+  if (typeof sshCmd !== 'string') return null;
+  const raw = sshCmd.trim();
+  if (!raw || /[\r\n\0]/.test(raw)) return null;
+  // 严格白名单：仅允许标准 ssh 命令字符，拒绝任何 shell 元字符、引号、换行等
+  if (!/^[a-zA-Z0-9._@\-\s]+$/.test(raw)) return null;
+
+  const tokens = raw.split(/\s+/);
+  let idx = 0;
+  if (tokens[0] === 'ssh') {
+    idx = 1;
+  }
+
+  let port = null;
+  let targetToken = null;
+
+  while (idx < tokens.length) {
+    const tok = tokens[idx];
+    if (tok === '-p') {
+      if (port !== null || idx + 1 >= tokens.length) return null;
+      const nextTok = tokens[idx + 1];
+      if (!/^\d{1,5}$/.test(nextTok)) return null;
+      port = nextTok;
+      idx += 2;
+    } else if (/^-p\d{1,5}$/.test(tok)) {
+      if (port !== null) return null;
+      port = tok.slice(2);
+      idx += 1;
+    } else if (/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(tok)) {
+      if (targetToken !== null) return null;
+      targetToken = tok;
+      idx += 1;
+    } else {
+      // 拒绝任何多余参数或未知选项
+      return null;
+    }
+  }
+
+  if (!targetToken) return null;
+  const finalPort = port || '22';
+  const portNum = Number(finalPort);
+  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return null;
+
+  const [user, host] = targetToken.split('@');
+  if (!user || !host || user.startsWith('-') || host.startsWith('-')) return null;
+
   const target = `${user}@${host}`;
+  const existingPubKey = resolveDefaultSshPubKey();
+  const pubKeyName = existingPubKey ? path.basename(existingPubKey) : 'id_ed25519.pub';
   const copyIdCmd = IS_WIN
-    ? `type $env:USERPROFILE\\.ssh\\id_ed25519.pub | ssh -p ${port} ${target} "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"`
-    : `ssh-copy-id -i ~/.ssh/id_ed25519.pub -p ${port} ${target}`;
+    ? `type $env:USERPROFILE\\.ssh\\${pubKeyName} | ssh -p ${finalPort} ${target} "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"`
+    : `ssh-copy-id -i ~/.ssh/${pubKeyName} -p ${finalPort} ${target}`;
   return {
-    port,
+    port: finalPort,
     user,
     host,
     target,
     copy_id_cmd: copyIdCmd,
   };
+}
+
+function findExecutableInPath(binName) {
+  const pathEnv = process.env.PATH || '';
+  for (const dir of pathEnv.split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, binName);
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return candidate;
+    } catch {}
+  }
+  return null;
+}
+
+export function openSshInTerminal(sshCmd) {
+  const parsed = parseSshCommand(sshCmd);
+  if (!parsed) {
+    return { ok: false, error: '无效的 SSH 连接地址' };
+  }
+  const { port, user, host, target } = parsed;
+  if (
+    !/^\d{1,5}$/.test(port) ||
+    !/^[a-zA-Z0-9._-]+$/.test(user) ||
+    !/^[a-zA-Z0-9._-]+$/.test(host) ||
+    user.startsWith('-') ||
+    host.startsWith('-')
+  ) {
+    return { ok: false, error: 'SSH 参数包含非法字符' };
+  }
+
+  const cleanCmd = `ssh -p ${port} ${target}`;
+
+  try {
+    if (process.platform === 'darwin') {
+      const child = spawn(
+        'osascript',
+        [
+          '-e', 'tell application "Terminal"',
+          '-e', `do script "${cleanCmd}"`,
+          '-e', 'activate',
+          '-e', 'end tell',
+        ],
+        { detached: true, stdio: 'ignore' }
+      );
+      child.on('error', () => {});
+      child.unref();
+      return { ok: true, command: cleanCmd };
+    }
+
+    if (process.platform === 'win32') {
+      const child = spawn(
+        'cmd',
+        ['/c', 'start', '', 'powershell', '-NoExit', '-Command', cleanCmd],
+        { detached: true, stdio: 'ignore', windowsHide: true }
+      );
+      child.on('error', () => {});
+      child.unref();
+      return { ok: true, command: cleanCmd };
+    }
+
+    const linuxTerminals = [
+      { bin: 'gnome-terminal', args: ['--', 'ssh', '-p', port, target] },
+      { bin: 'konsole', args: ['-e', 'ssh', '-p', port, target] },
+      { bin: 'xfce4-terminal', args: ['-e', cleanCmd] },
+      { bin: 'xterm', args: ['-e', 'ssh', '-p', port, target] },
+    ];
+    for (const term of linuxTerminals) {
+      const binPath = findExecutableInPath(term.bin);
+      if (binPath) {
+        const child = spawn(binPath, term.args, { detached: true, stdio: 'ignore' });
+        child.on('error', () => {});
+        child.unref();
+        return { ok: true, command: cleanCmd };
+      }
+    }
+
+    return { ok: false, error: '未检测到可用的系统终端，请使用复制 SSH' };
+  } catch (err) {
+    return { ok: false, error: `无法打开系统终端: ${err?.message || String(err)}` };
+  }
 }
 
 export function buildSshArgs(port, connectTarget, remoteCmd, { useIpFallback = false } = {}) {
@@ -212,14 +342,17 @@ export function createSshMetrics({ getUseDoh = () => true } = {}) {
       const isAuth = /permission denied|publickey/i.test(stderr);
       const isFakeIp = /198\.18\./.test(stderr);
       const shortErr = stderr.split('\n').filter((l) => !l.startsWith('Warning:')).pop() || '连接超时或不可达';
+      const hasLocalKey = isAuth ? Boolean(resolveDefaultSshPubKey()) : undefined;
       const data = {
         ssh_ok: false,
         ssh_state: isAuth ? 'unpaired' : 'unreachable',
         ssh_error: isAuth
-          ? 'SSH 未配置免密登录'
+          ? (hasLocalKey ? 'SSH 未配置免密登录' : '本机尚未生成 SSH 密钥')
           : isFakeIp
             ? '被本机代理 Fake-IP 阻断，请将 seetacloud.com 设为直连'
             : `SSH 异常: ${shortErr.slice(0, 60)}`,
+        ...(isAuth ? { has_local_key: hasLocalKey } : {}),
+        ...(isAuth && !hasLocalKey ? { keygen_cmd: 'ssh-keygen -t ed25519' } : {}),
         copy_id_cmd: parsed.copy_id_cmd,
         fetched_at: new Date().toISOString(),
       };

@@ -814,9 +814,12 @@
         }
 
         if (!m.ssh_ok) {
-          const copyBtn = m.copy_id_cmd
-            ? `<button class="subtle" data-act="copy_text" data-text="${escapeHtml(m.copy_id_cmd)}" data-label="复制免密命令">复制免密命令</button>`
-            : '';
+          let copyBtn = '';
+          if (m.has_local_key === false && m.keygen_cmd) {
+            copyBtn = `<button class="subtle" data-act="copy_text" data-text="${escapeHtml(m.keygen_cmd)}" data-label="复制生成密钥命令">复制生成密钥命令</button>`;
+          } else if (m.copy_id_cmd) {
+            copyBtn = `<button class="subtle" data-act="copy_text" data-text="${escapeHtml(m.copy_id_cmd)}" data-label="复制免密命令">复制免密命令</button>`;
+          }
           return `
             <div class="metrics-box">
               <div class="row">
@@ -970,6 +973,7 @@
               }
             }
             if (inst.ssh_command) {
+              actions += `<button data-act="open_ssh" data-ssh="${escapeHtml(inst.ssh_command)}">终端直连</button>`;
               actions += `<button class="subtle" data-act="copy_ssh" data-ssh="${escapeHtml(inst.ssh_command)}">复制 SSH</button>`;
             }
 
@@ -1124,6 +1128,25 @@
           if (ssh && vscodeApi) {
             vscodeApi.postMessage({ type: 'open_remote_ssh', ssh_command: ssh });
             showAlert('已发送 Remote-SSH 打开请求…', true);
+          }
+          return;
+        }
+
+        if (act === 'open_ssh') {
+          const ssh = btn.dataset.ssh || '';
+          if (!ssh) return;
+          btn.disabled = true;
+          try {
+            const res = await callApi('/api/instance/open_ssh', { ssh_command: ssh });
+            if (res && res.ok) {
+              showAlert('已在系统终端打开 SSH 连接', true);
+            } else {
+              showAlert((res && res.error) || '打开系统终端失败');
+            }
+          } catch (err) {
+            showAlert(err.message || '打开系统终端失败');
+          } finally {
+            btn.disabled = false;
           }
           return;
         }
