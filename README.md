@@ -220,6 +220,15 @@ AutoDL 普通容器实例与 AutoDL Pro 专业版使用不同的后端域名、�
 
 ---
 
+## 🙏 致谢与参考（Acknowledgements）
+
+本项目的设计与实现参考并受益于以下优秀的 MIT 开源项目，特此致谢：
+
+- [cyscjl/agy-colab-panel](https://github.com/cyscjl/agy-colab-panel)（MIT License）：参考了其 Antigravity 2.0 原生 Sidecar 侧边栏插件结构、明暗主题样式与排队抢卡的交互设计思路。
+- [Long-Holiday/autodl-mcp](https://github.com/Long-Holiday/autodl-mcp)（MIT License）：参考了其面向 AutoDL 普通容器实例的控制台接口规范、缺货错误识别与退避思路；本面板同时支持与其共享/同步 `AUTODL_TOKEN`。
+
+---
+
 ## 📄 开源协议
 
 本项目基于 [MIT License](./LICENSE) 开源。
