@@ -1,0 +1,17 @@
+{
+  "name": "agy-autodl-panel",
+  "version": "1.1.0",
+  "description": "AutoDL 算力面板 —— 共享核心 + 多端适配（Antigravity Sidecar / 独立本地 Web 面板 / VS Code & Cursor 扩展）",
+  "type": "module",
+  "bin": {
+    "agy-autodl-panel": "./adapters/web/cli.mjs"
+  },
+  "scripts": {
+    "web": "node ./adapters/web/cli.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT",
+  "dependencies": {}
+}

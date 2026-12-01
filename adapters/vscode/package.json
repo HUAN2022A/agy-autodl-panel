@@ -1,0 +1,38 @@
+{
+  "name": "agy-autodl-panel-vscode",
+  "displayName": "AutoDL 算力面板",
+  "description": "在 VS Code / Cursor / Windsurf 侧边栏实时管理 AutoDL 容器实例，支持 SSH 监控、一键开关机、缺货排队抢卡与 Remote-SSH 直连。",
+  "version": "1.1.0",
+  "publisher": "HUAN2022A",
+  "type": "module",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onView:agy-autodl-panel.view"
+  ],
+  "main": "./extension.mjs",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "agy-autodl-panel",
+          "title": "AutoDL 算力面板",
+          "icon": "../../assets/logo.svg"
+        }
+      ]
+    },
+    "views": {
+      "agy-autodl-panel": [
+        {
+          "type": "webview",
+          "id": "agy-autodl-panel.view",
+          "name": "AutoDL 算力面板"
+        }
+      ]
+    }
+  }
+}

@@ -4,18 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AutoDL 算力面板</title>
-  <script src="/preload.js"></script>
   <style>
     :root {
       color-scheme: light dark;
-      --ag-bg: var(--background, #09090b);
-      --ag-card: var(--card, rgba(127, 127, 127, 0.06));
-      --ag-secondary: var(--secondary, rgba(127, 127, 127, 0.14));
-      --ag-border: var(--border, rgba(127, 127, 127, 0.22));
-      --ag-fg: var(--foreground, #f4f4f6);
-      --ag-muted: var(--muted-foreground, #8b8b94);
-      --ag-primary: var(--primary, #2563eb);
-      --ag-primary-fg: var(--primary-foreground, #ffffff);
+      --ag-bg: var(--background, var(--vscode-sideBar-background, var(--vscode-editor-background, #09090b)));
+      --ag-card: var(--card, var(--vscode-editorWidget-background, rgba(127, 127, 127, 0.06)));
+      --ag-secondary: var(--secondary, var(--vscode-button-secondaryBackground, rgba(127, 127, 127, 0.14)));
+      --ag-border: var(--border, var(--vscode-panel-border, rgba(127, 127, 127, 0.22)));
+      --ag-fg: var(--foreground, var(--vscode-foreground, #f4f4f6));
+      --ag-muted: var(--muted-foreground, var(--vscode-descriptionForeground, #8b8b94));
+      --ag-primary: var(--primary, var(--vscode-button-background, #2563eb));
+      --ag-primary-fg: var(--primary-foreground, var(--vscode-button-foreground, #ffffff));
       --ag-green: #16a34a;
       --ag-amber: #f59e0b;
       --ag-red: #ef4444;
@@ -37,6 +36,10 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
+    }
+
+    .app-shell {
+      width: 100%;
     }
 
     .card {
@@ -368,10 +371,32 @@
     }
     .bar-fill.warn { background: var(--ag-amber); }
     .bar-fill.crit { background: var(--ag-red); }
+
+    @media (min-width: 720px) {
+      body {
+        padding: 20px 24px;
+      }
+      .app-shell {
+        max-width: 920px;
+        margin: 0 auto;
+        gap: 14px;
+      }
+      .card {
+        padding: 15px 16px;
+        border-radius: 12px;
+      }
+      .gpu-grid {
+        grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+        gap: 9px;
+      }
+      .machine-list {
+        max-height: 380px;
+      }
+    }
   </style>
 </head>
 <body>
-  <div class="stack">
+  <div class="stack app-shell">
     <!-- 顶部栏 -->
     <div class="card">
       <div class="row">
@@ -539,6 +564,12 @@
       const marketEmpty = document.getElementById('marketEmpty');
 
       const SOUND_STORAGE_KEY = 'ag_autodl_sound_alert';
+      const vscodeApi =
+        typeof window.acquireVsCodeApi === 'function' ? window.acquireVsCodeApi() : null;
+      const isVsCodeHost = Boolean(vscodeApi);
+      let vscodeReqSeq = 0;
+      const pendingVscodeCalls = new Map();
+
       let latestState = null;
       let lastAcquiredSeq = null;
       let audioCtx = null;
@@ -548,11 +579,61 @@
       const metricsByUuid = new Map();
       const probingUuids = new Set();
 
+      if (isVsCodeHost) {
+        window.addEventListener('message', (event) => {
+          const msg = event.data;
+          if (!msg || msg.type !== 'api_result' || msg.id == null) return;
+          const pending = pendingVscodeCalls.get(msg.id);
+          if (!pending) return;
+          clearTimeout(pending.timer);
+          pendingVscodeCalls.delete(msg.id);
+          if (msg.ok === false) {
+            pending.reject(
+              new Error(msg.error || (msg.data && msg.data.error) || 'VS Code API 请求失败')
+            );
+          } else {
+            pending.resolve(msg.data !== undefined ? msg.data : {});
+          }
+        });
+      }
+
       try {
         const savedSound = localStorage.getItem(SOUND_STORAGE_KEY);
         soundAlertCheck.checked = savedSound !== '0';
       } catch {
         soundAlertCheck.checked = true;
+      }
+
+      function ensureSidecarPreload() {
+        if (
+          isVsCodeHost ||
+          (window.sidecar && typeof window.sidecar.fetch === 'function') ||
+          location.protocol === 'vscode-webview:' ||
+          location.protocol === 'file:'
+        ) {
+          return Promise.resolve();
+        }
+        return new Promise((resolve) => {
+          let settled = false;
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            resolve();
+          };
+          const timer = setTimeout(done, 1500);
+          const script = document.createElement('script');
+          script.src = '/preload.js';
+          script.async = false;
+          script.onload = () => {
+            clearTimeout(timer);
+            done();
+          };
+          script.onerror = () => {
+            clearTimeout(timer);
+            done();
+          };
+          document.head.appendChild(script);
+        });
       }
 
       function playAcquiredChime() {
@@ -584,18 +665,44 @@
         } catch {}
       }
 
-      async function callApi(path, body = {}) {
-        const fetcher =
-          window.sidecar && typeof window.sidecar.fetch === 'function'
-            ? (p, opts) => window.sidecar.fetch(p, opts)
-            : (p, opts) => fetch(p, opts);
+      function callVscodeApi(path, body = {}) {
+        return new Promise((resolve, reject) => {
+          const id = `req_${++vscodeReqSeq}_${Date.now()}`;
+          const timer = setTimeout(() => {
+            pendingVscodeCalls.delete(id);
+            reject(new Error(`请求超时: ${path}`));
+          }, 60000);
+          pendingVscodeCalls.set(id, { resolve, reject, timer });
+          vscodeApi.postMessage({ type: 'api', id, path, body });
+        });
+      }
 
-        const res = await fetcher(path, {
+      async function callApi(path, body = {}) {
+        if (window.sidecar && typeof window.sidecar.fetch === 'function') {
+          const res = await window.sidecar.fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          const data =
+            res && typeof res.json === 'function' ? await res.json().catch(() => ({})) : res || {};
+          if (res && typeof res.ok === 'boolean' && !res.ok) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+          }
+          return data;
+        }
+
+        if (vscodeApi) {
+          return callVscodeApi(path, body);
+        }
+
+        const res = await fetch(path, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         });
-        const data = res && typeof res.json === 'function' ? await res.json().catch(() => ({})) : res || {};
+        const data =
+          res && typeof res.json === 'function' ? await res.json().catch(() => ({})) : res || {};
         if (res && typeof res.ok === 'boolean' && !res.ok) {
           throw new Error(data.error || `HTTP ${res.status}`);
         }
@@ -858,6 +965,9 @@
             } else if (isRunning) {
               const isConfirming = confirmOffUuids.has(inst.uuid);
               actions += `<button class="danger" data-act="power_off" data-uuid="${escapeHtml(inst.uuid)}" ${isBusy ? 'disabled' : ''}>${isConfirming ? '确认关机？(再点一次)' : '关机'}</button>`;
+              if (isVsCodeHost && inst.ssh_command) {
+                actions += `<button class="primary" data-act="open_remote_ssh" data-ssh="${escapeHtml(inst.ssh_command)}">Remote-SSH 打开</button>`;
+              }
             }
             if (inst.ssh_command) {
               actions += `<button class="subtle" data-act="copy_ssh" data-ssh="${escapeHtml(inst.ssh_command)}">复制 SSH</button>`;
@@ -923,7 +1033,7 @@
           probeRunningMetrics(st.instances || [], { force: manual });
         } catch (err) {
           statusDot.className = 'dot err';
-          showAlert(err.message || '无法连接 Sidecar 服务');
+          showAlert(err.message || '无法连接后端服务');
         } finally {
           if (manual) refreshBtn.disabled = false;
         }
@@ -935,13 +1045,13 @@
         configPanel.hidden = !configPanel.hidden;
       });
       document.getElementById('consoleBtn').addEventListener('click', () =>
-        callApi('/api/open-console', { page: 'console' })
+        callApi('/api/open-console', { page: 'console' }).catch(() => {})
       );
       document.getElementById('openConsoleBtn2').addEventListener('click', () =>
-        callApi('/api/open-console', { page: 'console' })
+        callApi('/api/open-console', { page: 'console' }).catch(() => {})
       );
       document.getElementById('openMarketBtn').addEventListener('click', () =>
-        callApi('/api/open-console', { page: 'market' })
+        callApi('/api/open-console', { page: 'market' }).catch(() => {})
       );
 
       document.getElementById('saveTokenBtn').addEventListener('click', async () => {
@@ -1008,6 +1118,15 @@
         if (!btn) return;
         const act = btn.dataset.act;
         const uuid = btn.dataset.uuid;
+
+        if (act === 'open_remote_ssh') {
+          const ssh = btn.dataset.ssh || '';
+          if (ssh && vscodeApi) {
+            vscodeApi.postMessage({ type: 'open_remote_ssh', ssh_command: ssh });
+            showAlert('已发送 Remote-SSH 打开请求…', true);
+          }
+          return;
+        }
 
         if (act === 'copy_ssh') {
           const ssh = btn.dataset.ssh || '';
@@ -1187,31 +1306,35 @@
       });
       machineList.addEventListener('click', (ev) => {
         if (ev.target.closest('button[data-open-market]')) {
-          callApi('/api/open-console', { page: 'market' });
+          callApi('/api/open-console', { page: 'market' }).catch(() => {});
         }
       });
 
-      // 启动初始拉取与低频防风控轮询（市场仅手动刷新，隐藏时暂停一切自动轮询）
-      refreshState();
-      refreshMarket();
-      let tick = 0;
-      setInterval(() => {
-        if (document.hidden) return;
-        tick += 1;
-        const isQueuing = Boolean(latestState?.queue?.running);
-        // 排队抢卡时每 15s 同步一次进度；平时每 60s 刷新一次实例状态
-        if (isQueuing || tick % 4 === 0) {
-          refreshState();
-        }
-      }, 15000);
-      document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) refreshState();
-      });
-      setInterval(() => {
-        if (!document.hidden && latestState?.queue?.running) {
-          updateCountdown(latestState.queue);
-        }
-      }, 1000);
+      function boot() {
+        // 启动初始拉取与低频防风控轮询（市场仅手动刷新，隐藏时暂停一切自动轮询）
+        refreshState();
+        refreshMarket();
+        let tick = 0;
+        setInterval(() => {
+          if (document.hidden) return;
+          tick += 1;
+          const isQueuing = Boolean(latestState?.queue?.running);
+          // 排队抢卡时每 15s 同步一次进度；平时每 60s 刷新一次实例状态
+          if (isQueuing || tick % 4 === 0) {
+            refreshState();
+          }
+        }, 15000);
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) refreshState();
+        });
+        setInterval(() => {
+          if (!document.hidden && latestState?.queue?.running) {
+            updateCountdown(latestState.queue);
+          }
+        }, 1000);
+      }
+
+      ensureSidecarPreload().then(boot);
     })();
   </script>
 </body>
