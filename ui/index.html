@@ -255,12 +255,30 @@
       display: flex;
       align-items: center;
       gap: 6px;
+      flex-wrap: wrap;
       font-size: 11.5px;
       color: var(--ag-muted);
     }
     .interval-row input {
-      width: 64px;
+      width: 56px;
       padding: 3px 6px;
+    }
+    .preset-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .preset-btn {
+      padding: 3px 7px;
+      font-size: 11px;
+      background: transparent;
+      color: var(--ag-muted);
+    }
+    .preset-btn.active {
+      background: rgba(37, 99, 235, 0.16);
+      border-color: var(--ag-primary);
+      color: var(--ag-fg);
     }
 
     select {
@@ -456,6 +474,7 @@
       <div class="row">
         <div class="row-left">
           <span class="pill blue">排队抢卡中</span>
+          <span id="queuePresetPill" class="pill" hidden></span>
           <strong id="queueTarget" style="font-size:12px;"></strong>
         </div>
         <button id="stopQueueBtn" class="danger">停止排队</button>
@@ -471,8 +490,12 @@
       <div class="row">
         <span style="font-weight:600; font-size:12.5px;">容器实例</span>
         <div class="interval-row">
-          <span>抢卡间隔</span>
-          <input id="intervalInput" type="number" min="15" max="300" value="30" />
+          <div id="presetBar" class="preset-bar">
+            <button type="button" class="preset-btn" data-preset="turbo">极速 5s</button>
+            <button type="button" class="preset-btn active" data-preset="balanced">标准 15s</button>
+            <button type="button" class="preset-btn" data-preset="safe">稳妥 30s</button>
+          </div>
+          <input id="intervalInput" type="number" min="5" max="300" value="15" title="自定义起始间隔（5-300 秒）" />
           <span>秒</span>
         </div>
       </div>
@@ -547,12 +570,14 @@
       const emptyBox = document.getElementById('emptyBox');
       const emptyText = document.getElementById('emptyText');
       const queueCard = document.getElementById('queueCard');
+      const queuePresetPill = document.getElementById('queuePresetPill');
       const queueTarget = document.getElementById('queueTarget');
       const queueStatusText = document.getElementById('queueStatusText');
       const queueCountdown = document.getElementById('queueCountdown');
       const logsCard = document.getElementById('logsCard');
       const logList = document.getElementById('logList');
       const attemptsPill = document.getElementById('attemptsPill');
+      const presetBar = document.getElementById('presetBar');
       const intervalInput = document.getElementById('intervalInput');
       const refreshBtn = document.getElementById('refreshBtn');
       const gpuFilterSelect = document.getElementById('gpuFilterSelect');
@@ -564,6 +589,13 @@
       const marketEmpty = document.getElementById('marketEmpty');
 
       const SOUND_STORAGE_KEY = 'ag_autodl_sound_alert';
+      const QUEUE_PRESET_STORAGE_KEY = 'ag_autodl_queue_preset';
+      const QUEUE_INTERVAL_STORAGE_KEY = 'ag_autodl_queue_interval';
+      const PRESET_DEFAULTS = {
+        turbo: { label: '极速', interval: 5 },
+        balanced: { label: '标准', interval: 15 },
+        safe: { label: '稳妥', interval: 30 },
+      };
       const vscodeApi =
         typeof window.acquireVsCodeApi === 'function' ? window.acquireVsCodeApi() : null;
       const isVsCodeHost = Boolean(vscodeApi);
@@ -576,6 +608,8 @@
       let busyUuids = new Set();
       let confirmOffUuids = new Map();
       let selectedGpu = '';
+      let selectedPreset = 'balanced';
+      let pollingQueueStatus = false;
       const metricsByUuid = new Map();
       const probingUuids = new Set();
 
@@ -597,12 +631,41 @@
         });
       }
 
+      function syncPresetButtons() {
+        for (const btn of presetBar.querySelectorAll('button[data-preset]')) {
+          btn.classList.toggle('active', btn.dataset.preset === selectedPreset);
+        }
+      }
+
+      function saveQueuePrefs() {
+        try {
+          localStorage.setItem(QUEUE_PRESET_STORAGE_KEY, selectedPreset);
+          localStorage.setItem(QUEUE_INTERVAL_STORAGE_KEY, String(intervalInput.value || ''));
+        } catch {}
+      }
+
       try {
         const savedSound = localStorage.getItem(SOUND_STORAGE_KEY);
         soundAlertCheck.checked = savedSound !== '0';
       } catch {
         soundAlertCheck.checked = true;
       }
+
+      try {
+        const savedPreset = localStorage.getItem(QUEUE_PRESET_STORAGE_KEY);
+        if (savedPreset && PRESET_DEFAULTS[savedPreset]) {
+          selectedPreset = savedPreset;
+        }
+        const savedInterval = Number(localStorage.getItem(QUEUE_INTERVAL_STORAGE_KEY));
+        if (Number.isFinite(savedInterval) && savedInterval >= 5 && savedInterval <= 300) {
+          intervalInput.value = String(Math.round(savedInterval));
+        } else {
+          intervalInput.value = String(PRESET_DEFAULTS[selectedPreset].interval);
+        }
+      } catch {
+        intervalInput.value = String(PRESET_DEFAULTS[selectedPreset].interval);
+      }
+      syncPresetButtons();
 
       function ensureSidecarPreload() {
         if (
@@ -748,11 +811,37 @@
         globalAlert.textContent = msg;
       }
 
+      function checkAcquiredAndChime(q) {
+        const curSeq = Number(q?.acquired_seq || 0);
+        if (lastAcquiredSeq === null) {
+          lastAcquiredSeq = curSeq;
+          return false;
+        }
+        if (curSeq > lastAcquiredSeq) {
+          lastAcquiredSeq = curSeq;
+          if (soundAlertCheck.checked) {
+            playAcquiredChime();
+          }
+          return true;
+        }
+        return false;
+      }
+
       function renderQueue(q) {
         if (!q || !q.running) {
           queueCard.hidden = true;
+          queuePresetPill.hidden = true;
         } else {
           queueCard.hidden = false;
+          const presetLabel = q.preset_label || PRESET_DEFAULTS[q.preset]?.label || '';
+          if (presetLabel) {
+            queuePresetPill.hidden = false;
+            queuePresetPill.textContent = presetLabel;
+            queuePresetPill.className =
+              q.preset === 'turbo' ? 'pill amber' : q.preset === 'safe' ? 'pill green' : 'pill';
+          } else {
+            queuePresetPill.hidden = true;
+          }
           queueTarget.textContent = q.target_label || q.target_uuid;
           queueStatusText.textContent = `#${q.attempts} · ${q.status_text || ''}`;
           updateCountdown(q);
@@ -1005,15 +1094,7 @@
             useDohCheck.checked = st.use_doh;
           }
 
-          const curSeq = Number(st.queue?.acquired_seq || 0);
-          if (lastAcquiredSeq === null) {
-            lastAcquiredSeq = curSeq;
-          } else if (curSeq > lastAcquiredSeq) {
-            lastAcquiredSeq = curSeq;
-            if (soundAlertCheck.checked) {
-              playAcquiredChime();
-            }
-          }
+          checkAcquiredAndChime(st.queue);
 
           if (!st.authenticated) {
             statusDot.className = 'dot';
@@ -1110,6 +1191,25 @@
       document.getElementById('clearTokenBtn').addEventListener('click', async () => {
         await callApi('/api/config/clear');
         await refreshState({ manual: true });
+      });
+
+      presetBar.addEventListener('click', (ev) => {
+        const btn = ev.target.closest('button[data-preset]');
+        if (!btn) return;
+        const preset = btn.dataset.preset;
+        if (!PRESET_DEFAULTS[preset]) return;
+        selectedPreset = preset;
+        intervalInput.value = String(PRESET_DEFAULTS[preset].interval);
+        syncPresetButtons();
+        saveQueuePrefs();
+      });
+
+      intervalInput.addEventListener('change', () => {
+        const raw = Number(intervalInput.value);
+        const fallback = PRESET_DEFAULTS[selectedPreset]?.interval || 15;
+        const clamped = Number.isFinite(raw) ? Math.max(5, Math.min(300, Math.round(raw))) : fallback;
+        intervalInput.value = String(clamped);
+        saveQueuePrefs();
       });
 
       document.getElementById('stopQueueBtn').addEventListener('click', async () => {
@@ -1214,10 +1314,17 @@
             if (!res.ok) showAlert(res.error || '关机失败');
             else showAlert('已发送关机请求，实例正在关机…', true);
           } else if (act === 'queue_start') {
-            const interval = Math.max(15, Math.min(300, Number(intervalInput.value || 30)));
+            const fallbackInterval = PRESET_DEFAULTS[selectedPreset]?.interval || 15;
+            const rawInterval = Number(intervalInput.value);
+            const interval = Number.isFinite(rawInterval)
+              ? Math.max(5, Math.min(300, Math.round(rawInterval)))
+              : fallbackInterval;
+            intervalInput.value = String(interval);
+            saveQueuePrefs();
             const res = await callApi('/api/queue/start', {
               uuid,
               label: btn.dataset.label || uuid.slice(0, 10),
+              preset: selectedPreset,
               interval,
             });
             if (!res.ok) showAlert(res.error || '启动排队失败');
@@ -1333,6 +1440,24 @@
         }
       });
 
+      async function pollQueueStatus() {
+        if (pollingQueueStatus || document.hidden || !latestState?.queue?.running) return;
+        pollingQueueStatus = true;
+        try {
+          const res = await callApi('/api/queue/status');
+          if (!res || !res.ok || !res.queue) return;
+          const wasRunning = Boolean(latestState?.queue?.running);
+          latestState.queue = res.queue;
+          renderQueue(res.queue);
+          const acquired = checkAcquiredAndChime(res.queue);
+          if (acquired || (wasRunning && !res.queue.running)) {
+            await refreshState();
+          }
+        } catch {} finally {
+          pollingQueueStatus = false;
+        }
+      }
+
       function boot() {
         // 启动初始拉取与低频防风控轮询（市场仅手动刷新，隐藏时暂停一切自动轮询）
         refreshState();
@@ -1341,12 +1466,16 @@
         setInterval(() => {
           if (document.hidden) return;
           tick += 1;
-          const isQueuing = Boolean(latestState?.queue?.running);
-          // 排队抢卡时每 15s 同步一次进度；平时每 60s 刷新一次实例状态
-          if (isQueuing || tick % 4 === 0) {
+          // 平时每 60s 刷新一次实例状态（排队期间由 3s 零成本 /api/queue/status 实时同步）
+          if (tick % 4 === 0) {
             refreshState();
           }
         }, 15000);
+        setInterval(() => {
+          if (!document.hidden && latestState?.queue?.running) {
+            pollQueueStatus();
+          }
+        }, 3000);
         document.addEventListener('visibilitychange', () => {
           if (!document.hidden) refreshState();
         });

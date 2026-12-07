@@ -108,12 +108,17 @@ export function createApiHandlers({ dataDir } = {}) {
       return queue.startQueue({
         uuid: data?.uuid,
         label: data?.label,
+        preset: data?.preset,
         interval: data?.interval,
       });
     },
 
     '/api/queue/stop': async () => {
       queue.stopQueue('已手动停止排队');
+      return { ok: true, queue: queue.state };
+    },
+
+    '/api/queue/status': async () => {
       return { ok: true, queue: queue.state };
     },
 
