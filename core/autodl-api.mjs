@@ -183,6 +183,8 @@ export function createAutoDLClient({ resolveToken }) {
             gpu_memory_gb: hw.gpu_memory_gb ?? null,
             cpu_cores: hw.cpu_cores ?? null,
             gpu_num: typeof row.req_gpu_amount === 'number' ? row.req_gpu_amount : null,
+            gpu_idle_num: typeof row.gpu_idle_num === 'number' ? row.gpu_idle_num : null,
+            gpu_all_num: typeof row.gpu_all_num === 'number' ? row.gpu_all_num : null,
             ssh_command: typeof row.ssh_command === 'string' ? row.ssh_command : null,
             expired_at: row.expired_at || null,
           };
@@ -192,6 +194,31 @@ export function createAutoDLClient({ resolveToken }) {
     }
 
     return enriched;
+  }
+
+  async function fetchInstanceHostAvailability(uuid) {
+    const data = await autodlRequest('POST', '/api/v1/instance', {
+      page_index: 1,
+      page_size: 100,
+      status: [],
+      charge_type: [],
+      sub_name: '',
+      unbind_sub_user: false,
+    });
+    const rows = Array.isArray(data?.list) ? data.list : [];
+    const row = rows.find((r) => String(r?.uuid || '') === uuid);
+    if (!row) {
+      return { found: false };
+    }
+    return {
+      found: true,
+      status: String(row.status || 'unknown'),
+      start_mode: row.start_mode ? String(row.start_mode) : null,
+      gpu_idle_num: typeof row.gpu_idle_num === 'number' ? row.gpu_idle_num : null,
+      gpu_all_num: typeof row.gpu_all_num === 'number' ? row.gpu_all_num : null,
+      req_gpu_amount: typeof row.req_gpu_amount === 'number' && row.req_gpu_amount > 0 ? row.req_gpu_amount : 1,
+      machine_alias: String(row.machine_alias || ''),
+    };
   }
 
   function clearMarketCache(gpuName = null) {
@@ -339,6 +366,7 @@ export function createAutoDLClient({ resolveToken }) {
     autodlRequest,
     fetchHardwareSnapshot,
     fetchAllInstances,
+    fetchInstanceHostAvailability,
     fetchMarketMachines,
     clearMarketCache,
   };

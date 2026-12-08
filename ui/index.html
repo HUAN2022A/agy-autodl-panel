@@ -215,6 +215,10 @@
       border-radius: 5px;
       font-variant-numeric: tabular-nums;
     }
+    .spec-tag.green {
+      background: rgba(22, 163, 74, 0.16);
+      color: #22c55e;
+    }
 
     .queue-box {
       border: 1px solid rgba(59, 130, 246, 0.35);
@@ -491,11 +495,11 @@
         <span style="font-weight:600; font-size:12.5px;">容器实例</span>
         <div class="interval-row">
           <div id="presetBar" class="preset-bar">
-            <button type="button" class="preset-btn" data-preset="turbo">极速 5s</button>
-            <button type="button" class="preset-btn active" data-preset="balanced">标准 15s</button>
-            <button type="button" class="preset-btn" data-preset="safe">稳妥 30s</button>
+            <button type="button" class="preset-btn" data-preset="turbo">极速 3s</button>
+            <button type="button" class="preset-btn active" data-preset="balanced">标准 8s</button>
+            <button type="button" class="preset-btn" data-preset="safe">稳妥 20s</button>
           </div>
-          <input id="intervalInput" type="number" min="5" max="300" value="15" title="自定义起始间隔（5-300 秒）" />
+          <input id="intervalInput" type="number" min="3" max="300" value="8" title="自定义盯梢间隔（3-300 秒）" />
           <span>秒</span>
         </div>
       </div>
@@ -592,10 +596,11 @@
       const QUEUE_PRESET_STORAGE_KEY = 'ag_autodl_queue_preset';
       const QUEUE_INTERVAL_STORAGE_KEY = 'ag_autodl_queue_interval';
       const PRESET_DEFAULTS = {
-        turbo: { label: '极速', interval: 5 },
-        balanced: { label: '标准', interval: 15 },
-        safe: { label: '稳妥', interval: 30 },
+        turbo: { label: '极速', interval: 3 },
+        balanced: { label: '标准', interval: 8 },
+        safe: { label: '稳妥', interval: 20 },
       };
+      const LEGACY_PRESET_INTERVALS = { turbo: 5, balanced: 15, safe: 30 };
       const vscodeApi =
         typeof window.acquireVsCodeApi === 'function' ? window.acquireVsCodeApi() : null;
       const isVsCodeHost = Boolean(vscodeApi);
@@ -657,7 +662,12 @@
           selectedPreset = savedPreset;
         }
         const savedInterval = Number(localStorage.getItem(QUEUE_INTERVAL_STORAGE_KEY));
-        if (Number.isFinite(savedInterval) && savedInterval >= 5 && savedInterval <= 300) {
+        if (
+          Number.isFinite(savedInterval) &&
+          savedInterval >= 3 &&
+          savedInterval <= 300 &&
+          savedInterval !== LEGACY_PRESET_INTERVALS[selectedPreset]
+        ) {
           intervalInput.value = String(Math.round(savedInterval));
         } else {
           intervalInput.value = String(PRESET_DEFAULTS[selectedPreset].interval);
@@ -843,7 +853,8 @@
             queuePresetPill.hidden = true;
           }
           queueTarget.textContent = q.target_label || q.target_uuid;
-          queueStatusText.textContent = `#${q.attempts} · ${q.status_text || ''}`;
+          const strikeTxt = q.power_attempts > 0 ? ` · 瞬发 ${q.power_attempts} 次` : '';
+          queueStatusText.textContent = `盯梢 #${q.attempts}${strikeTxt}${q.status_text ? ` · ${q.status_text}` : ''}`;
           updateCountdown(q);
         }
 
@@ -1074,6 +1085,13 @@
                 </div>
                 <div class="specs">
                   ${specs.map((s) => `<span class="spec-tag">${escapeHtml(s)}</span>`).join('')}
+                  ${
+                    inst.gpu_idle_num != null && inst.gpu_all_num != null
+                      ? inst.gpu_idle_num > 0
+                        ? `<span class="spec-tag green">宿主机空 ${escapeHtml(inst.gpu_idle_num)}/${escapeHtml(inst.gpu_all_num)} 卡</span>`
+                        : `<span class="spec-tag">宿主机满 0/${escapeHtml(inst.gpu_all_num)} 卡</span>`
+                      : ''
+                  }
                   <span class="spec-tag" title="UUID">${escapeHtml(inst.uuid.slice(0, 10))}</span>
                 </div>
                 ${renderMetricsHtml(inst)}
@@ -1206,8 +1224,8 @@
 
       intervalInput.addEventListener('change', () => {
         const raw = Number(intervalInput.value);
-        const fallback = PRESET_DEFAULTS[selectedPreset]?.interval || 15;
-        const clamped = Number.isFinite(raw) ? Math.max(5, Math.min(300, Math.round(raw))) : fallback;
+        const fallback = PRESET_DEFAULTS[selectedPreset]?.interval || 8;
+        const clamped = Number.isFinite(raw) ? Math.max(3, Math.min(300, Math.round(raw))) : fallback;
         intervalInput.value = String(clamped);
         saveQueuePrefs();
       });
@@ -1314,10 +1332,10 @@
             if (!res.ok) showAlert(res.error || '关机失败');
             else showAlert('已发送关机请求，实例正在关机…', true);
           } else if (act === 'queue_start') {
-            const fallbackInterval = PRESET_DEFAULTS[selectedPreset]?.interval || 15;
+            const fallbackInterval = PRESET_DEFAULTS[selectedPreset]?.interval || 8;
             const rawInterval = Number(intervalInput.value);
             const interval = Number.isFinite(rawInterval)
-              ? Math.max(5, Math.min(300, Math.round(rawInterval)))
+              ? Math.max(3, Math.min(300, Math.round(rawInterval)))
               : fallbackInterval;
             intervalInput.value = String(interval);
             saveQueuePrefs();

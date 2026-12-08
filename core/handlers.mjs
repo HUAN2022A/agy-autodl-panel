@@ -7,7 +7,10 @@ export function createApiHandlers({ dataDir } = {}) {
   const configStore = createConfigStore({ dataDir });
   const api = createAutoDLClient({ resolveToken: () => configStore.resolveToken() });
   const sshMetrics = createSshMetrics({ getUseDoh: () => configStore.readPanelConfig().use_doh });
-  const queue = createQueueManager({ autodlRequest: api.autodlRequest });
+  const queue = createQueueManager({
+    autodlRequest: api.autodlRequest,
+    fetchInstanceHostAvailability: api.fetchInstanceHostAvailability,
+  });
 
   return {
     '/api/state': async () => {
