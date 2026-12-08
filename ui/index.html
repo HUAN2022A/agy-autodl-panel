@@ -164,7 +164,7 @@
       color: #86efac;
     }
 
-    textarea, input[type="number"] {
+    textarea, input[type="number"], input[type="text"] {
       width: 100%;
       border: 1px solid var(--ag-border);
       background: var(--ag-bg);
@@ -228,6 +228,44 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
+    }
+    .watch-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .watch-bar input[type="text"] {
+      flex: 1 1 120px;
+      min-width: 110px;
+      padding: 4px 7px;
+      font-size: 11.5px;
+      font-family: inherit;
+    }
+    .watch-bar input[type="number"] {
+      width: 54px;
+      padding: 4px 6px;
+      font-size: 11.5px;
+    }
+    .watch-found-box {
+      border: 1px solid rgba(22, 163, 74, 0.4);
+      background: rgba(22, 163, 74, 0.1);
+      border-radius: 9px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .watch-match-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      border: 1px solid rgba(22, 163, 74, 0.25);
+      background: var(--ag-bg);
+      font-size: 11.5px;
     }
 
     .log-list {
@@ -527,6 +565,8 @@
             <option value="">全部热门</option>
             <option value="RTX 4090">RTX 4090</option>
             <option value="RTX 4090D">RTX 4090D</option>
+            <option value="vGPU-32GB">vGPU-32GB</option>
+            <option value="vGPU-48GB">vGPU-48GB</option>
             <option value="RTX 5090">RTX 5090</option>
             <option value="RTX 3090">RTX 3090</option>
             <option value="L40">L40</option>
@@ -537,6 +577,42 @@
           </select>
           <button id="refreshMarketBtn">刷新</button>
         </div>
+      </div>
+
+      <div class="watch-bar">
+        <input id="marketWatchRegionInput" type="text" placeholder="机房(可选,如西北B区)" />
+        <div class="interval-row">
+          <input id="marketWatchIntervalInput" type="number" min="10" max="300" value="15" title="市场盯梢间隔（10-300 秒）" />
+          <span>秒</span>
+        </div>
+        <button id="marketWatchBtn" class="primary" type="button">盯此型号空卡</button>
+      </div>
+
+      <div id="marketWatchBox" class="queue-box" hidden>
+        <div class="row">
+          <div class="row-left">
+            <span class="pill blue">市场盯梢中</span>
+            <strong id="marketWatchTarget" style="font-size:12px;"></strong>
+          </div>
+          <span id="marketWatchCountdown" class="pill amber" hidden></span>
+        </div>
+        <div class="row">
+          <span id="marketWatchStatusText" class="muted"></span>
+        </div>
+      </div>
+
+      <div id="marketFoundBox" class="watch-found-box" hidden>
+        <div class="row">
+          <div class="row-left">
+            <span class="pill green">发现可用空卡</span>
+            <strong id="marketFoundTitle" style="font-size:12px;"></strong>
+          </div>
+          <div class="btn-group">
+            <button id="marketFoundOpenMarketBtn" class="primary" type="button">去市场租卡</button>
+            <button id="marketFoundOpenConsoleBtn" type="button">去控制台克隆</button>
+          </div>
+        </div>
+        <div id="marketFoundList" class="stack" style="gap:5px;"></div>
       </div>
 
       <div id="marketAlert" class="banner err" hidden></div>
@@ -591,6 +667,18 @@
       const gpuSummaryGrid = document.getElementById('gpuSummaryGrid');
       const machineList = document.getElementById('machineList');
       const marketEmpty = document.getElementById('marketEmpty');
+      const marketWatchRegionInput = document.getElementById('marketWatchRegionInput');
+      const marketWatchIntervalInput = document.getElementById('marketWatchIntervalInput');
+      const marketWatchBtn = document.getElementById('marketWatchBtn');
+      const marketWatchBox = document.getElementById('marketWatchBox');
+      const marketWatchTarget = document.getElementById('marketWatchTarget');
+      const marketWatchCountdown = document.getElementById('marketWatchCountdown');
+      const marketWatchStatusText = document.getElementById('marketWatchStatusText');
+      const marketFoundBox = document.getElementById('marketFoundBox');
+      const marketFoundTitle = document.getElementById('marketFoundTitle');
+      const marketFoundList = document.getElementById('marketFoundList');
+      const marketFoundOpenMarketBtn = document.getElementById('marketFoundOpenMarketBtn');
+      const marketFoundOpenConsoleBtn = document.getElementById('marketFoundOpenConsoleBtn');
 
       const SOUND_STORAGE_KEY = 'ag_autodl_sound_alert';
       const QUEUE_PRESET_STORAGE_KEY = 'ag_autodl_queue_preset';
@@ -609,12 +697,14 @@
 
       let latestState = null;
       let lastAcquiredSeq = null;
+      let lastMarketFoundSeq = null;
       let audioCtx = null;
       let busyUuids = new Set();
       let confirmOffUuids = new Map();
       let selectedGpu = '';
       let selectedPreset = 'balanced';
       let pollingQueueStatus = false;
+      let pollingMarketWatch = false;
       const metricsByUuid = new Map();
       const probingUuids = new Set();
 
@@ -835,6 +925,72 @@
           return true;
         }
         return false;
+      }
+
+      function checkMarketFoundAndChime(mw) {
+        const curSeq = Number(mw?.found_seq || 0);
+        if (lastMarketFoundSeq === null) {
+          lastMarketFoundSeq = curSeq;
+          return false;
+        }
+        if (curSeq > lastMarketFoundSeq) {
+          lastMarketFoundSeq = curSeq;
+          if (soundAlertCheck.checked) {
+            playAcquiredChime();
+          }
+          return true;
+        }
+        return false;
+      }
+
+      function updateMarketWatchCountdown(mw) {
+        if (!mw || !mw.running || !mw.next_retry_at) {
+          marketWatchCountdown.hidden = true;
+          return;
+        }
+        const remain = Math.max(0, Math.ceil((mw.next_retry_at - Date.now()) / 1000));
+        marketWatchCountdown.hidden = false;
+        marketWatchCountdown.textContent = `${remain}s 后再查`;
+      }
+
+      function renderMarketWatch(mw) {
+        const isWatching = Boolean(mw && mw.running);
+        marketWatchBtn.textContent = isWatching ? '停止盯梢' : '盯此型号空卡';
+        marketWatchBtn.className = isWatching ? 'danger' : 'primary';
+
+        if (!isWatching) {
+          marketWatchBox.hidden = true;
+          marketWatchCountdown.hidden = true;
+        } else {
+          marketWatchBox.hidden = false;
+          marketWatchTarget.textContent = `${mw.gpu_name || ''}${mw.region_name ? ` · ${mw.region_name}` : ''}`;
+          marketWatchStatusText.textContent = `第 ${mw.attempts || 0} 轮 · ${mw.status_text || '正在查询市场空卡…'}`;
+          updateMarketWatchCountdown(mw);
+        }
+
+        const matched = Array.isArray(mw?.matched_machines) ? mw.matched_machines : [];
+        if (!isWatching && matched.length > 0) {
+          marketFoundBox.hidden = false;
+          marketFoundTitle.textContent = `${mw.gpu_name || ''}${mw.region_name ? ` · ${mw.region_name}` : ''}（命中 ${matched.length} 台）`;
+          marketFoundList.innerHTML = matched
+            .slice(0, 5)
+            .map((m) => {
+              const priceTxt =
+                m.payg_yuan_per_hour != null ? `¥${Number(m.payg_yuan_per_hour).toFixed(2)}/h` : '—';
+              return `
+                <div class="watch-match-row">
+                  <span class="inst-name">${escapeHtml(m.region_name)} ${escapeHtml(m.machine_alias)}</span>
+                  <div class="btn-group">
+                    <span class="pill green" style="padding:1px 6px;">空 ${escapeHtml(m.gpu_idle_num)} 卡</span>
+                    <span class="price-text">${escapeHtml(priceTxt)}</span>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+        } else {
+          marketFoundBox.hidden = true;
+        }
       }
 
       function renderQueue(q) {
@@ -1113,6 +1269,7 @@
           }
 
           checkAcquiredAndChime(st.queue);
+          checkMarketFoundAndChime(st.market_watch);
 
           if (!st.authenticated) {
             statusDot.className = 'dot';
@@ -1132,6 +1289,7 @@
 
           updatedMeta.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
           renderQueue(st.queue);
+          renderMarketWatch(st.market_watch);
           renderInstances(st.instances || [], st.queue);
           probeRunningMetrics(st.instances || [], { force: manual });
         } catch (err) {
@@ -1458,6 +1616,90 @@
         }
       });
 
+      marketFoundOpenMarketBtn.addEventListener('click', () => {
+        callApi('/api/open-console', { page: 'market' }).catch(() => {});
+      });
+      marketFoundOpenConsoleBtn.addEventListener('click', () => {
+        callApi('/api/open-console', { page: 'console' }).catch(() => {});
+      });
+
+      marketWatchBtn.addEventListener('click', async () => {
+        if (latestState?.market_watch?.running) {
+          marketWatchBtn.disabled = true;
+          try {
+            const res = await callApi('/api/market/watch/stop');
+            if (latestState) {
+              latestState.market_watch = res?.market_watch || { ...latestState.market_watch, running: false };
+              renderMarketWatch(latestState.market_watch);
+            }
+            showAlert('已停止市场空卡盯梢', true);
+          } catch (err) {
+            showAlert(err.message || '停止市场盯梢失败');
+          } finally {
+            marketWatchBtn.disabled = false;
+          }
+          return;
+        }
+
+        const gpuName = (selectedGpu || gpuFilterSelect.value || '').trim();
+        if (!gpuName) {
+          showAlert('请先在上方下拉框选择具体显卡型号（如 vGPU-32GB 或 RTX 4090）');
+          return;
+        }
+
+        const regionName = (marketWatchRegionInput.value || '').trim();
+        const rawInterval = Number(marketWatchIntervalInput.value);
+        const interval = Number.isFinite(rawInterval)
+          ? Math.max(10, Math.min(300, Math.round(rawInterval)))
+          : 15;
+        marketWatchIntervalInput.value = String(interval);
+
+        marketWatchBtn.disabled = true;
+        try {
+          const res = await callApi('/api/market/watch/start', {
+            gpu_name: gpuName,
+            region_name: regionName,
+            interval,
+          });
+          if (!res || !res.ok) {
+            showAlert((res && res.error) || '启动市场盯梢失败');
+            return;
+          }
+          if (!latestState) latestState = {};
+          if (res.market_watch) {
+            latestState.market_watch = res.market_watch;
+            renderMarketWatch(res.market_watch);
+          } else {
+            await pollMarketWatchStatus(true);
+          }
+          showAlert(`已开始盯梢 ${gpuName}${regionName ? ` (${regionName})` : ''} 空卡（每 ${interval}s）`, true);
+        } catch (err) {
+          showAlert(err.message || '启动市场盯梢失败');
+        } finally {
+          marketWatchBtn.disabled = false;
+        }
+      });
+
+      async function pollMarketWatchStatus(force = false) {
+        if (pollingMarketWatch || document.hidden) return;
+        if (!force && !latestState?.market_watch?.running) return;
+        pollingMarketWatch = true;
+        try {
+          const res = await callApi('/api/market/watch/status');
+          if (!res || !res.ok || !res.market_watch) return;
+          if (!latestState) latestState = {};
+          latestState.market_watch = res.market_watch;
+          renderMarketWatch(res.market_watch);
+          const found = checkMarketFoundAndChime(res.market_watch);
+          if (found) {
+            showAlert(`发现 ${res.market_watch.gpu_name || ''} 可用空卡！请尽快前往租用/克隆`, true);
+            refreshMarket();
+          }
+        } catch {} finally {
+          pollingMarketWatch = false;
+        }
+      }
+
       async function pollQueueStatus() {
         if (pollingQueueStatus || document.hidden || !latestState?.queue?.running) return;
         pollingQueueStatus = true;
@@ -1493,6 +1735,9 @@
           if (!document.hidden && latestState?.queue?.running) {
             pollQueueStatus();
           }
+          if (!document.hidden && latestState?.market_watch?.running) {
+            pollMarketWatchStatus();
+          }
         }, 3000);
         document.addEventListener('visibilitychange', () => {
           if (!document.hidden) refreshState();
@@ -1500,6 +1745,9 @@
         setInterval(() => {
           if (!document.hidden && latestState?.queue?.running) {
             updateCountdown(latestState.queue);
+          }
+          if (!document.hidden && latestState?.market_watch?.running) {
+            updateMarketWatchCountdown(latestState.market_watch);
           }
         }, 1000);
       }

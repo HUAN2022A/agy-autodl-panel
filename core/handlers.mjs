@@ -1,5 +1,6 @@
 import { AutoDLError, createAutoDLClient } from './autodl-api.mjs';
 import { createConfigStore, maskToken, openExternalUrl } from './config.mjs';
+import { createMarketWatcher } from './market-watch.mjs';
 import { createQueueManager } from './queue.mjs';
 import { createSshMetrics, openSshInTerminal } from './ssh-metrics.mjs';
 
@@ -10,6 +11,9 @@ export function createApiHandlers({ dataDir } = {}) {
   const queue = createQueueManager({
     autodlRequest: api.autodlRequest,
     fetchInstanceHostAvailability: api.fetchInstanceHostAvailability,
+  });
+  const marketWatcher = createMarketWatcher({
+    fetchMarketMachines: api.fetchMarketMachines,
   });
 
   return {
@@ -25,6 +29,7 @@ export function createApiHandlers({ dataDir } = {}) {
         instances: [],
         error: '',
         queue: queue.state,
+        market_watch: marketWatcher.state,
         fetched_at: new Date().toISOString(),
       };
 
@@ -66,6 +71,7 @@ export function createApiHandlers({ dataDir } = {}) {
 
     '/api/config/clear': async () => {
       queue.stopQueue('已清除本地 Token，排队停止');
+      marketWatcher.stopWatch('已清除本地 Token，市场盯梢停止');
       configStore.clearTokenConfig();
       return { ok: true };
     },
@@ -142,6 +148,25 @@ export function createApiHandlers({ dataDir } = {}) {
       } catch (err) {
         return { ok: false, error: err?.message || String(err) };
       }
+    },
+
+    '/api/market/watch/start': async (data = {}) => {
+      return marketWatcher.startWatch({
+        gpu_name: data?.gpu_name,
+        region_name: data?.region_name,
+        min_gpus: data?.min_gpus,
+        max_price: data?.max_price,
+        interval: data?.interval,
+      });
+    },
+
+    '/api/market/watch/stop': async () => {
+      marketWatcher.stopWatch('已手动停止市场盯梢');
+      return { ok: true, market_watch: marketWatcher.state };
+    },
+
+    '/api/market/watch/status': async () => {
+      return { ok: true, market_watch: marketWatcher.state };
     },
 
     '/api/instance/metrics': async (data = {}) => {
